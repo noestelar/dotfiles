@@ -30,10 +30,43 @@ else
   log "Linked nvim config → $NVIM_DIR"
 fi
 
-# --- Ghostty ---
-if [[ -f "$DOTFILES_DIR/ghostty/config" ]]; then
+# --- Ghostty (cross-platform base + OS overlay) ---
+if [[ -f "$DOTFILES_DIR/ghostty/base" ]]; then
   mkdir -p "$HOME/.config/ghostty"
-  cp -n "$DOTFILES_DIR/ghostty/config" "$HOME/.config/ghostty/config" 2>/dev/null && log "Installed ghostty config" || log "ghostty config already exists"
+  ln -sfn "$DOTFILES_DIR/ghostty/base" "$HOME/.config/ghostty/base"
+  ln -sfn "$DOTFILES_DIR/ghostty/themes" "$HOME/.config/ghostty/themes"
+  ln -sfn "$DOTFILES_DIR/ghostty/shaders" "$HOME/.config/ghostty/shaders"
+  ln -sfn "$DOTFILES_DIR/ghostty/os" "$HOME/.config/ghostty/os"
+  if [[ "$IS_MAC" == true ]]; then
+    ln -sfn "$DOTFILES_DIR/ghostty/os/darwin" "$HOME/.config/ghostty/config"
+  elif [[ "$IS_LINUX" == true ]]; then
+    ln -sfn "$DOTFILES_DIR/ghostty/os/linux" "$HOME/.config/ghostty/config"
+  fi
+  log "Linked ghostty config → ~/.config/ghostty"
+fi
+
+# --- Starship ---
+if [[ -f "$DOTFILES_DIR/starship/starship.toml" ]]; then
+  mkdir -p "$HOME/.config"
+  ln -sfn "$DOTFILES_DIR/starship/starship.toml" "$HOME/.config/starship.toml"
+  log "Linked starship.toml → ~/.config/starship.toml"
+fi
+
+# --- Shared zsh config ---
+if [[ -f "$DOTFILES_DIR/shell/zshrc.shared" ]]; then
+  ZSHRC_SOURCE_LINE="[ -f \"$DOTFILES_DIR/shell/zshrc.shared\" ] && source \"$DOTFILES_DIR/shell/zshrc.shared\""
+  if [[ -f "$HOME/.zshrc" ]] && grep -q "zshrc.shared" "$HOME/.zshrc"; then
+    log "~/.zshrc already sources zshrc.shared"
+  else
+    printf '\n# Shared zsh config (dotfiles)\n%s\n' "$ZSHRC_SOURCE_LINE" >> "$HOME/.zshrc"
+    log "Added zshrc.shared source line to ~/.zshrc"
+  fi
+fi
+
+# Skip macOS `login` Last-login ASL scan on new terminal tabs
+if [[ "$IS_MAC" == true && ! -f "$HOME/.hushlogin" ]]; then
+  touch "$HOME/.hushlogin"
+  log "Created ~/.hushlogin"
 fi
 
 # --- macOS: SSH + Git + 1Password ---

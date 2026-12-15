@@ -1,0 +1,6 @@
+# Keep prompt responsive in large monorepos and under heavy CPU/IO load.
+scan_timeout = 15
+command_timeout = 250
+
+[git_status]
+ignore_submodules = true

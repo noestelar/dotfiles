@@ -1,0 +1,145 @@
+# ============================================================
+#  Shell — Noé (zsh, shared between Linux and macOS)
+#  Sourced from ~/.zshrc on each machine.
+# ============================================================
+
+# Deduplicate PATH and fpath entries.
+typeset -U path PATH fpath FPATH
+
+# --- Word navigation & deletion ------------------------------
+# Treat -, /, ., _, = as word boundaries so Opt+Backspace on
+# "starlight-ai-backend" deletes only "backend" -> "starlight-ai-".
+WORDCHARS='*?[]~&;!#$%^(){}<>'
+
+# Ensure Option/Alt + Arrow word navigation works across Ghostty/xterm.
+bindkey '^[[1;3C' forward-word
+bindkey '^[[1;3D' backward-word
+bindkey '^[f' forward-word
+bindkey '^[b' backward-word
+bindkey '^[^?' backward-kill-word
+
+# --- Lazy conda (avoids ~600ms-3s Python startup penalty) ----
+if [[ -x "/opt/homebrew/Caskroom/miniconda/base/bin/conda" ]] && (( ! ${+functions[conda]} )); then
+  export PATH="/opt/homebrew/Caskroom/miniconda/base/condabin:$PATH"
+  conda() {
+    unfunction conda
+    local __conda_setup
+    __conda_setup="$('/opt/homebrew/Caskroom/miniconda/base/bin/conda' 'shell.zsh' 'hook' 2> /dev/null)"
+    if [[ $? -eq 0 ]]; then
+      eval "$__conda_setup"
+    elif [[ -f "/opt/homebrew/Caskroom/miniconda/base/etc/profile.d/conda.sh" ]]; then
+      source "/opt/homebrew/Caskroom/miniconda/base/etc/profile.d/conda.sh"
+    else
+      export PATH="/opt/homebrew/Caskroom/miniconda/base/bin:$PATH"
+    fi
+    conda "$@"
+  }
+fi
+
+# --- Completion system --------------------------------------
+autoload -Uz compinit
+# Cache the completion dump; regenerate only once every 24 hours.
+_comp_dump="$HOME/.cache/zsh/zcompdump"
+mkdir -p "$HOME/.cache/zsh"
+typeset -a _stale_dump
+_stale_dump=( "$_comp_dump"(N.mh+24) )
+if [[ ! -f "$_comp_dump" || ${#_stale_dump} -gt 0 ]]; then
+  compinit -d "$_comp_dump"
+  { zcompile "$_comp_dump" } &!
+else
+  compinit -C -d "$_comp_dump"
+fi
+unset _stale_dump
+
+# Lazy-load bun completions on first `bun <Tab>` (avoids parsing 47KB + rogue compinit on startup).
+if [[ -s "$HOME/.bun/_bun" ]] && (( $+functions[compdef] )); then
+  _bun_lazy() {
+    source "$HOME/.bun/_bun"
+    _bun "$@"
+  }
+  compdef _bun_lazy bun
+fi
+
+# Case-insensitive, partial-word, and hyphen/underscore-tolerant matching.
+zstyle ':completion:*' matcher-list \
+  'm:{a-zA-Z}={A-Za-z}' \
+  'r:|[._-]=* r:|=*' \
+  'l:|=* r:|=*'
+# Menu-driven completion with colors.
+zstyle ':completion:*' menu select
+zstyle ':completion:*' list-colors "${(s.:.)LS_COLORS}"
+# Group and describe results.
+zstyle ':completion:*' group-name ''
+zstyle ':completion:*:descriptions' format '%F{yellow}── %d ──%f'
+# Cache expensive completions (brew, go, etc.).
+zstyle ':completion:*' use-cache on
+zstyle ':completion:*' cache-path "$HOME/.cache/zsh/completions"
+
+# --- Starship prompt (cached init) ---------------------------
+if [[ "$TERM" != "dumb" ]] && (( $+commands[starship] )); then
+  _starship_cache="$HOME/.cache/zsh/starship-init.zsh"
+  if [[ ! -s "$_starship_cache" || "$commands[starship]" -nt "$_starship_cache" ]]; then
+    starship init zsh >| "$_starship_cache"
+  fi
+  source "$_starship_cache"
+  unset _starship_cache
+fi
+
+# --- Autosuggestions (ghost text) ----------------------------
+# Accept with -> or End; Ctrl+Space accepts, Alt+-> accepts one word.
+ZSH_AUTOSUGGEST_HIGHLIGHT_STYLE='fg=8'
+ZSH_AUTOSUGGEST_STRATEGY=(history completion)
+ZSH_AUTOSUGGEST_BUFFER_MAX_SIZE=20
+ZSH_AUTOSUGGEST_USE_ASYNC=1
+
+# --- History -------------------------------------------------
+HISTSIZE=100000
+SAVEHIST=100000
+HISTFILE="$HOME/.zsh_history"
+setopt SHARE_HISTORY
+setopt HIST_IGNORE_ALL_DUPS
+setopt HIST_IGNORE_SPACE
+setopt HIST_REDUCE_BLANKS
+setopt HIST_VERIFY
+setopt INC_APPEND_HISTORY
+
+# --- fzf (if installed, cached init) -------------------------
+# Load before syntax-highlighting so widget wrapping stays clean.
+# Ctrl+R history, Ctrl+T files, Alt+C cd — fuzzy.
+if (( $+commands[fzf] )); then
+  _fzf_bin="$commands[fzf]"
+  _fzf_cache="$HOME/.cache/zsh/fzf-init.zsh"
+  if [[ ! -s "$_fzf_cache" || "$_fzf_bin" -nt "$_fzf_cache" ]]; then
+    fzf --zsh 2>/dev/null >| "$_fzf_cache" || rm -f "$_fzf_cache"
+  fi
+  if [[ -s "$_fzf_cache" ]]; then
+    source "$_fzf_cache"
+  elif [[ -r /usr/share/fzf/key-bindings.zsh ]]; then
+    source /usr/share/fzf/key-bindings.zsh
+  fi
+  unset _fzf_bin _fzf_cache
+fi
+
+# --- Load order: plugins AFTER completion & fzf init ---------
+# Autosuggestions first, then syntax highlighting (must be last).
+if (( ! ${+functions[_zsh_autosuggest_start]} )); then
+  for _f in \
+    /usr/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh \
+    /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh \
+    /opt/homebrew/share/zsh-autosuggestions/zsh-autosuggestions.zsh \
+    "$HOME/.zsh/zsh-autosuggestions/zsh-autosuggestions.zsh"; do
+    [[ -r "$_f" ]] && { source "$_f"; break; }
+  done
+fi
+(( ${+widgets[autosuggest-accept]} )) && bindkey '^ ' autosuggest-accept
+
+if (( ! ${+functions[_zsh_highlight]} )); then
+  for _f in \
+    /usr/share/zsh/plugins/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh \
+    /usr/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh \
+    /opt/homebrew/share/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh \
+    "$HOME/.zsh/zsh-syntax-highlighting/zsh-syntax-highlighting.zsh"; do
+    [[ -r "$_f" ]] && { source "$_f"; break; }
+  done
+fi
+unset _f _comp_dump
